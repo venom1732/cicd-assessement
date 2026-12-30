@@ -1,0 +1,104 @@
+pipeline {
+    agent any
+
+       environment {
+        DOCKER_USER = 'venom1732'
+        DB_USER = 'appuser'
+        DB_NAME = 'appdb'
+        DB_PASSWORD = credentials('password')
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Build') {
+            steps {
+                sh '''
+                    docker build -t node:${BUILD_NUMBER} .
+                '''
+            }
+        }
+        
+        stage('Run') {
+            steps {
+                sh '''
+                    docker run -d --name node-container node:${BUILD_NUMBER}
+                '''
+            }
+        }
+
+        stage('Tag') {
+            steps {
+                sh '''
+                    docker tag node:${BUILD_NUMBER} $DOCKER_USER/cicd-assessment:$BUILD_NUMBER
+                '''
+            }
+        }
+
+        stage('Push') {
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'dockerhub-creds',
+                        usernameVariable: 'DH_USER',
+                        passwordVariable: 'DH_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        set +x
+                        echo "$DH_TOKEN" | docker login \
+                        -u "$DH_USER" --password-stdin
+
+                        docker push \
+                        $DOCKER_USER/cicd-assessment:$BUILD_NUMBER
+
+                        docker logout
+                    '''
+                }
+            }
+        }
+
+        stage('Stop/Remove') {
+            steps {
+                sh '''
+                    docker rm -f node-container
+                '''
+            }
+        }
+        
+        stage('Pull') {
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'dockerhub-creds',
+                        usernameVariable: 'DH_USER',
+                        passwordVariable: 'DH_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        set +x
+                        echo "$DH_TOKEN" | docker login \
+                        -u "$DH_USER" --password-stdin
+
+                        docker pull \
+                        $DOCKER_USER/cicd-assessment:$BUILD_NUMBER
+
+                        docker logout
+                    '''
+                }
+            }
+        }
+        
+        stage('Run') {
+            steps {
+                sh '''
+                    docker run -d --name node-container-new node:${BUILD_NUMBER}
+                '''
+            }
+        }
+    }
+}
